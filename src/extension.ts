@@ -52,6 +52,7 @@ const WSL_NOTIFICATION_DISMISSED_KEY = "wslNotificationDismissed";
  *  10 minutes balances staying current with not spawning bash processes
  *  too aggressively. */
 const SILENT_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const CPP_FILES = "**/*.{cpp,hpp,h,cc}";
 
 /**
  * Detects the current platform from VS Code's perspective.
@@ -348,7 +349,7 @@ async function maybeCreateLaunchJson(
 
     // Scope the scan to this folder and stop after the first hit — we
     // only need to know whether *any* C++ source/header exists.
-    const pattern = new vscode.RelativePattern(folder, "**/*.{cpp,hpp,h,cc}");
+    const pattern = new vscode.RelativePattern(folder, CPP_FILES);
     const matches = await vscode.workspace.findFiles(
       pattern,
       "**/node_modules/**",
@@ -368,6 +369,59 @@ async function maybeCreateLaunchJson(
       // us to it. Nothing actionable from the status bar path — leave
       // whatever state exists and try again on the next tick.
     }
+  }
+}
+
+// A C++ folder may belong to another course. Offer the fix once per window
+// and let students request it again with Verify Setup.
+let aiPromptShown = false;
+
+async function offerWorkspaceAiFix(manual: boolean): Promise<void> {
+  const chat = vscode.workspace.getConfiguration("chat", null);
+  if (chat.get<boolean>("disableAIFeatures") !== false) {
+    aiPromptShown = false;
+    return;
+  }
+  if (!vscode.workspace.workspaceFolders?.length) {
+    if (manual) {
+      void vscode.window.showInformationMessage(
+        "EECS 280: Open your project folder and run Verify Setup again to disable AI features for that workspace."
+      );
+    }
+    return;
+  }
+
+  if (!manual) {
+    if (aiPromptShown) {
+      return;
+    }
+    const files = await vscode.workspace.findFiles(CPP_FILES, "**/node_modules/**", 1)
+      .then(matches => matches, () => []);
+    if (!files.length || aiPromptShown) {
+      return;
+    }
+  }
+
+  aiPromptShown = true;
+  const disable = "Disable for This Workspace";
+  const choice = await vscode.window.showInformationMessage(
+    "EECS 280: VS Code AI features are enabled. Disable Copilot and agent mode for this workspace?",
+    disable
+  );
+  if (choice !== disable || !vscode.workspace.workspaceFolders?.length) {
+    return;
+  }
+
+  try {
+    await chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Workspace);
+    if (chat.get<boolean>("agent.enabled") === true) {
+      await chat.update("agent.enabled", false, vscode.ConfigurationTarget.Workspace);
+    }
+    aiPromptShown = false;
+  } catch {
+    void vscode.window.showWarningMessage(
+      "EECS 280: Could not apply all AI settings. Check Disable AI Features and Agent Enabled in Workspace Settings."
+    );
   }
 }
 
@@ -471,6 +525,9 @@ function runVerificationForPlatform(
   const scriptName = getScriptNameForPlatform(platform);
 
   if (scriptName !== null) {
+    if (!isAutoRun) {
+      void offerWorkspaceAiFix(true);
+    }
     runScriptInTerminal(getScriptPath(context, scriptName));
     return;
   }
@@ -625,6 +682,8 @@ async function updateStatusBar(
     // satisfies the type checker and avoids a runtime crash.
     return;
   }
+
+  void offerWorkspaceAiFix(false);
 
   // Show a brief "verifying" state so the student knows something is
   // happening if they happen to be looking. The spinner stops the moment
