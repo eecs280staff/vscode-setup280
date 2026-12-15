@@ -70,10 +70,21 @@ Student installs extension
 
 ### Fast iteration (recommended for TypeScript changes)
 
-1. Open the project in VS Code
-2. Press `F5` — launches a new VS Code window with the extension loaded
-3. Run `Cmd+Shift+P → EECS 280: Verify Setup` in the new window
-4. Edit, save, reload
+Use **F5** in VS Code to debug the extension, or use `npm run dev` to
+test with separate VS Code settings and extensions.
+
+On macOS or native Linux, run `npm run dev` from the repo root with the
+desktop `code` command on your PATH. This compiles the extension, installs
+its VS Code dependencies in an isolated directory, and opens the local
+build in an Extension Development Host with a sample C++ project.
+
+The test window stores its data and project files under `.vscode-test/`.
+Leave Settings Sync off. The verification scripts still
+run on your computer, so answer `n` to install prompts to avoid system changes.
+
+Run **EECS 280: Verify Setup** in the test window to repeat verification.
+The test state persists across runs. To simulate a first install, close the
+test window and move `.vscode-test/` aside before running `npm run dev` again.
 
 Use watch mode to auto-recompile on save:
 
@@ -81,6 +92,7 @@ Use watch mode to auto-recompile on save:
 npm run watch
 ```
 
+After recompiling, run **Developer: Reload Window** in the test window.
 Script changes don't need recompilation — just re-run the command.
 
 ### Full install test (before publishing)
