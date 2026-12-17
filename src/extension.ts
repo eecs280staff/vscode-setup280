@@ -52,6 +52,7 @@ const WSL_NOTIFICATION_DISMISSED_KEY = "wslNotificationDismissed";
  *  10 minutes balances staying current with not spawning bash processes
  *  too aggressively. */
 const SILENT_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const CPP_FILES = "**/*.{cpp,hpp,h,cc}";
 
 /**
  * Detects the current platform from VS Code's perspective.
@@ -348,7 +349,7 @@ async function maybeCreateLaunchJson(
 
     // Scope the scan to this folder and stop after the first hit — we
     // only need to know whether *any* C++ source/header exists.
-    const pattern = new vscode.RelativePattern(folder, "**/*.{cpp,hpp,h,cc}");
+    const pattern = new vscode.RelativePattern(folder, CPP_FILES);
     const matches = await vscode.workspace.findFiles(
       pattern,
       "**/node_modules/**",
@@ -588,6 +589,52 @@ async function maybeShowWslNotification(
   // dismissal — the notification will reappear on next activation.
 }
 
+// Match the assistants checked by EECS 482's version482 (2026.10.15).
+const AI_EXTENSION_IDS = new Set([
+  "anthropic.claude-code",
+  "openai.chatgpt",
+  "github.copilot-chat",
+  "saoudrizwan.claude-dev",
+  "saoudrizwan.cline-nightly",
+  "rooveterinaryinc.roo-cline",
+  "amazonwebservices.amazon-q-vscode",
+  "andrepimenta.claude-code-chat",
+  "openai.codex-audio",
+]);
+
+let aiExtensionReminderShown = false;
+
+async function maybeShowAiExtensionReminder(): Promise<void> {
+  if (aiExtensionReminderShown || !vscode.workspace.workspaceFolders?.length) {
+    return;
+  }
+  const assistants = vscode.extensions.all.filter(ext =>
+    AI_EXTENSION_IDS.has(ext.id.toLowerCase())
+  );
+  if (!assistants.length) {
+    return;
+  }
+
+  const files = await vscode.workspace.findFiles(CPP_FILES, "**/node_modules/**", 1);
+  // Another check may have finished while the file search was running.
+  if (!files.length || aiExtensionReminderShown) {
+    return;
+  }
+  aiExtensionReminderShown = true;
+
+  const names = assistants.map(ext => ext.packageJSON.displayName || ext.id);
+  const review = "Review Extensions";
+  const choice = await vscode.window.showWarningMessage(
+    `EECS 280 detected ${names.join(", ")}. For course projects, please choose ` +
+      "Disable (Workspace) for each AI assistant, then restart VS Code.",
+    review
+  );
+  if (choice === review) {
+    const query = assistants.map(ext => `@id:${ext.id}`).join(" ");
+    await vscode.commands.executeCommand("workbench.extensions.search", query);
+  }
+}
+
 /**
  * Updates the status bar item by silently running the verify script and
  * inspecting its exit code. Sets a green check on pass, a red error on
@@ -635,6 +682,9 @@ async function updateStatusBar(
   statusBarItem.command = "eecs280.verifySetup";
 
   const scriptPath = getScriptPath(context, scriptName);
+  void maybeShowAiExtensionReminder().catch(err =>
+    console.warn("setup280: AI extension reminder failed", err)
+  );
   const passed = await runScriptSilently(scriptPath);
 
   if (passed) {

@@ -36,6 +36,13 @@ The verification script re-runs automatically on first install and after each ex
 2. Type **EECS 280: Verify Setup** and press Enter.
 3. Follow any prompts in the terminal.
 
+## AI coding assistants
+
+If setup280 detects a known AI coding assistant in a C++ workspace, it shows
+one reminder per window. For EECS 280 projects, select **Review Extensions**,
+open the gear menu for each listed assistant, choose **Disable (Workspace)**,
+and restart VS Code. This keeps the extension available in other workspaces.
+
 ## Troubleshooting
 
 **Windows: "EECS 280 requires WSL"**
