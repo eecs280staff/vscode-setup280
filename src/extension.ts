@@ -437,11 +437,50 @@ async function isEecs280Folder(
  * change, on every periodic tick, and from Verify Setup.  Calls are
  * serialized so a config-change event fired by our own write can't race
  * the write itself.
+ *
+ * Changing chat.disableAIFeatures makes VS Code restart the extension
+ * host, which kills this code right after that write.  So we write it
+ * last, and we save the result in workspaceState first.  activate() shows
+ * the saved result on the next start.
  */
 let aiPolicyQueue: Promise<void> = Promise.resolve();
 
+/** Set by activate() so applyAiPolicy can save its result across restarts. */
+let aiPolicyState: vscode.Memento | undefined;
+
+/** workspaceState key for the result of a write that hasn't been shown. */
+const AI_POLICY_RESULT_KEY = "aiPolicyResult";
+
 function enforceAiPolicy(): void {
   aiPolicyQueue = aiPolicyQueue.then(applyAiPolicy, applyAiPolicy);
+}
+
+/**
+ * Tells the student we turned off AI features, or which settings we
+ * couldn't change.
+ */
+function showAiPolicyResult(failed: string[]): void {
+  if (failed.length) {
+    void vscode.window.showWarningMessage(
+      "EECS 280: Could not turn off AI features for this workspace.  " +
+        `Check ${failed.join(" and ")} in Workspace Settings.`
+    );
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    "EECS 280: Turned off VS Code AI features in this workspace, " +
+      "per the course AI policy."
+  );
+}
+
+/** Shows a result saved before an extension host restart, if any. */
+function showSavedAiPolicyResult(): void {
+  const failed = aiPolicyState?.get<string[]>(AI_POLICY_RESULT_KEY);
+  if (failed === undefined) {
+    return;
+  }
+  void aiPolicyState?.update(AI_POLICY_RESULT_KEY, undefined);
+  showAiPolicyResult(failed);
 }
 
 async function applyAiPolicy(): Promise<void> {
@@ -466,17 +505,9 @@ async function applyAiPolicy(): Promise<void> {
   }
 
   // Apply each setting on its own so a failure reports exactly which one
-  // is still on.
+  // is still on.  Agent mode goes first because the disableAIFeatures
+  // write can restart the extension host.
   const failed: string[] = [];
-  try {
-    await chat.update(
-      "disableAIFeatures",
-      true,
-      vscode.ConfigurationTarget.Workspace
-    );
-  } catch {
-    failed.push("Disable AI Features");
-  }
   if (chat.get<boolean>("agent.enabled") !== false) {
     try {
       await chat.update(
@@ -489,17 +520,22 @@ async function applyAiPolicy(): Promise<void> {
     }
   }
 
-  if (failed.length) {
-    void vscode.window.showWarningMessage(
-      "EECS 280: Could not turn off AI features for this workspace.  " +
-        `Check ${failed.join(" and ")} in Workspace Settings.`
+  // Save the expected result in case the next write restarts the
+  // extension host before we can show it.
+  await aiPolicyState?.update(AI_POLICY_RESULT_KEY, failed);
+  try {
+    await chat.update(
+      "disableAIFeatures",
+      true,
+      vscode.ConfigurationTarget.Workspace
     );
-    return;
+  } catch {
+    failed.push("Disable AI Features");
   }
-  void vscode.window.showInformationMessage(
-    "EECS 280: Turned off VS Code AI features in this workspace, " +
-      "per the course AI policy."
-  );
+
+  // Still running, so show the result now instead of after a restart.
+  await aiPolicyState?.update(AI_POLICY_RESULT_KEY, undefined);
+  showAiPolicyResult(failed);
 }
 
 /**
@@ -814,6 +850,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // Keep AI features off in EECS 280 workspaces.  This runs on every
   // platform, including native Windows, so it isn't tied to the verify
   // scripts or the status bar flow below.
+  aiPolicyState = context.workspaceState;
+  showSavedAiPolicyResult();
   enforceAiPolicy();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
