@@ -97,6 +97,12 @@ The verify scripts are shipped inside the `.vsix` (not in `.vscodeignore`), so t
 
 Everything in `scripts/` ships to students.  Developer-only tooling, such as `tools/dev.js`, goes in `tools/`, which `.vscodeignore` excludes.
 
+### AI policy enforcement
+
+`configurationDefaults` sets `chat.disableAIFeatures: true`, but a student's user settings can override it.  `enforceAiPolicy()` writes `chat.disableAIFeatures: true` and `chat.agent.enabled: false` to workspace settings whenever AI is on in an EECS 280 workspace, then shows a message.  It runs on activation, on changes to either setting or to the workspace folders, on every periodic tick, and from Verify Setup, on every platform.  Calls are serialized through a promise queue.
+
+`isEecs280Folder()` decides what counts as an EECS 280 workspace, matching `/eecs[\s_-]*280/i`.  Any one check is enough: the root `Makefile` matches (every starter Makefile and the tutorial sample do), a root `*_public_tests.cpp` exists (every project but p4), or the folder's absolute path matches and it has C++ files.  **Keep the "EECS 280" text in every starter `Makefile`**; detection depends on it.
+
 ## Adding a new check
 
 Edit the relevant `scripts/verify_*.sh` following the existing pattern: `pass`/`fail` helpers, increment `ISSUES_FOUND`, append to the install-list array. Update the `[N/M]` section header counts. Mirror the change across all three scripts when the check is platform-shared.

@@ -372,57 +372,134 @@ async function maybeCreateLaunchJson(
   }
 }
 
-// A C++ folder may belong to another course. Offer the fix once per window
-// and let students request it again with Verify Setup.
-let aiPromptShown = false;
+/** Matches "EECS 280", "EECS280", "eecs-280", "eecs_280", etc. */
+const EECS280_RE = /eecs[\s_-]*280/i;
 
-async function offerWorkspaceAiFix(manual: boolean): Promise<void> {
-  const chat = vscode.workspace.getConfiguration("chat", null);
-  if (chat.get<boolean>("disableAIFeatures") !== false) {
-    aiPromptShown = false;
-    return;
-  }
-  if (!vscode.workspace.workspaceFolders?.length) {
-    if (manual) {
-      void vscode.window.showInformationMessage(
-        "EECS 280: Open your project folder and run Verify Setup again to disable AI features for that workspace."
-      );
-    }
-    return;
-  }
+/**
+ * Returns true if a workspace folder looks like an EECS 280 project.  Every
+ * project uses a flat layout, so we only look at the folder root.  Any one
+ * of these checks is enough:
+ *
+ *   - The root Makefile mentions EECS 280.  Every project's starter
+ *     Makefile and the setup tutorial's sample Makefile do.
+ *   - A *_public_tests.cpp file is at the root.  Every project except p4
+ *     ships one.
+ *   - The folder's absolute path mentions EECS 280 and the folder has C++
+ *     files.  The setup tutorial puts projects under ~/eecs280.
+ */
+async function isEecs280Folder(
+  folder: vscode.WorkspaceFolder
+): Promise<boolean> {
+  const root = folder.uri.fsPath;
 
-  if (!manual) {
-    if (aiPromptShown) {
-      return;
+  try {
+    const makefile = fs.readFileSync(path.join(root, "Makefile"), "utf8");
+    if (EECS280_RE.test(makefile)) {
+      return true;
     }
-    const files = await vscode.workspace.findFiles(CPP_FILES, "**/node_modules/**", 1)
-      .then(matches => matches, () => []);
-    if (!files.length || aiPromptShown) {
-      return;
-    }
-  }
-
-  aiPromptShown = true;
-  const disable = "Disable for This Workspace";
-  const choice = await vscode.window.showInformationMessage(
-    "EECS 280: VS Code AI features are enabled. Disable Copilot and agent mode for this workspace?",
-    disable
-  );
-  if (choice !== disable || !vscode.workspace.workspaceFolders?.length) {
-    return;
+  } catch {
+    // No Makefile or unreadable.  Fall through to the other checks.
   }
 
   try {
-    await chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Workspace);
-    if (chat.get<boolean>("agent.enabled") === true) {
-      await chat.update("agent.enabled", false, vscode.ConfigurationTarget.Workspace);
+    if (fs.readdirSync(root).some((name) => name.endsWith("_public_tests.cpp"))) {
+      return true;
     }
-    aiPromptShown = false;
   } catch {
-    void vscode.window.showWarningMessage(
-      "EECS 280: Could not apply all AI settings. Check Disable AI Features and Agent Enabled in Workspace Settings."
-    );
+    // Unreadable folder.  Fall through.
   }
+
+  if (!EECS280_RE.test(root)) {
+    return false;
+  }
+  const matches = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(folder, CPP_FILES),
+    "**/node_modules/**",
+    1
+  );
+  return matches.length > 0;
+}
+
+/**
+ * Turns off VS Code's built-in AI features in EECS 280 workspaces, per the
+ * course AI policy.  configurationDefaults in package.json turns them off
+ * by default, but a student's own settings can turn them back on.  When
+ * that happens in an EECS 280 workspace, we write workspace settings that
+ * turn them off again and tell the student.  We only touch workspace
+ * settings, so the student's other projects keep their AI settings.
+ *
+ * Both settings are window-scoped in VS Code, so ConfigurationTarget.
+ * Workspace is valid.  In a single-folder window it writes
+ * .vscode/settings.json.  In a multi-root window it writes the
+ * .code-workspace file.
+ *
+ * Called on activation, whenever either setting or the workspace folders
+ * change, on every periodic tick, and from Verify Setup.  Calls are
+ * serialized so a config-change event fired by our own write can't race
+ * the write itself.
+ */
+let aiPolicyQueue: Promise<void> = Promise.resolve();
+
+function enforceAiPolicy(): void {
+  aiPolicyQueue = aiPolicyQueue.then(applyAiPolicy, applyAiPolicy);
+}
+
+async function applyAiPolicy(): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders?.length) {
+    return;
+  }
+  const chat = vscode.workspace.getConfiguration("chat", null);
+  if (chat.get<boolean>("disableAIFeatures") !== false) {
+    return;
+  }
+
+  let isEecs280 = false;
+  for (const folder of folders) {
+    if (await isEecs280Folder(folder)) {
+      isEecs280 = true;
+      break;
+    }
+  }
+  if (!isEecs280) {
+    return;
+  }
+
+  // Apply each setting on its own so a failure reports exactly which one
+  // is still on.
+  const failed: string[] = [];
+  try {
+    await chat.update(
+      "disableAIFeatures",
+      true,
+      vscode.ConfigurationTarget.Workspace
+    );
+  } catch {
+    failed.push("Disable AI Features");
+  }
+  if (chat.get<boolean>("agent.enabled") !== false) {
+    try {
+      await chat.update(
+        "agent.enabled",
+        false,
+        vscode.ConfigurationTarget.Workspace
+      );
+    } catch {
+      failed.push("Agent Enabled");
+    }
+  }
+
+  if (failed.length) {
+    void vscode.window.showWarningMessage(
+      "EECS 280: Could not turn off AI features for this workspace.  " +
+        `Check ${failed.join(" and ")} in Workspace Settings.`
+    );
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    "EECS 280: Turned off VS Code AI features in this workspace, " +
+      "per the course AI policy."
+  );
 }
 
 /**
@@ -525,9 +602,6 @@ function runVerificationForPlatform(
   const scriptName = getScriptNameForPlatform(platform);
 
   if (scriptName !== null) {
-    if (!isAutoRun) {
-      void offerWorkspaceAiFix(true);
-    }
     runScriptInTerminal(getScriptPath(context, scriptName));
     return;
   }
@@ -683,8 +757,6 @@ async function updateStatusBar(
     return;
   }
 
-  void offerWorkspaceAiFix(false);
-
   // Show a brief "verifying" state so the student knows something is
   // happening if they happen to be looking. The spinner stops the moment
   // the promise below resolves.
@@ -733,10 +805,27 @@ export function activate(context: vscode.ExtensionContext): void {
   const verifyCommand = vscode.commands.registerCommand(
     "eecs280.verifySetup",
     () => {
+      enforceAiPolicy();
       runVerificationForPlatform(context, false);
     }
   );
   context.subscriptions.push(verifyCommand);
+
+  // Keep AI features off in EECS 280 workspaces.  This runs on every
+  // platform, including native Windows, so it isn't tied to the verify
+  // scripts or the status bar flow below.
+  enforceAiPolicy();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration("chat.disableAIFeatures") ||
+        event.affectsConfiguration("chat.agent.enabled")
+      ) {
+        enforceAiPolicy();
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => enforceAiPolicy())
+  );
 
   // Register the "Reopen in WSL" command, used by both the WSL warning
   // notification action button and the status bar in the not-in-WSL state.
@@ -882,6 +971,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // verification still sees the red status bar update / clear when they fix
   // (or don't fix) their environment.
   const intervalHandle = setInterval(() => {
+    // Catches a project folder that gains its Makefile or C++ files after
+    // the window opened.
+    enforceAiPolicy();
     if (normalFlowCancelled) {
       return;
     }

@@ -51,7 +51,7 @@ Try running `xcode-select --install` directly in Terminal.
 Open VS Code, press `Cmd+Shift+P` (or `Ctrl+Shift+P`), type "Shell Command: Install 'code' command in PATH", and run it. Then restart your terminal.
 
 **Copilot and AI settings**
-The extension disables VS Code's built-in AI features by default. If your settings turn them back on, you'll see a prompt in C++ workspaces. Choose **Disable for This Workspace** to turn off built-in AI features and agent mode for the current workspace only. Dismissing the prompt leaves your settings unchanged. To see it again, open your project folder and run **EECS 280: Verify Setup**.
+The extension disables VS Code's built-in AI features by default.  If your own settings turn them back on, the extension turns them off again in EECS 280 project folders and shows a message.  It changes only that folder's workspace settings, so your other projects keep their AI settings.  A folder counts as an EECS 280 project if its `Makefile` or its path mentions EECS 280, or if it has a `*_public_tests.cpp` file.
 
 ## Contributing and maintaining
 
