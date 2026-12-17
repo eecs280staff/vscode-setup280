@@ -80,7 +80,7 @@ $ npm run dev
 
 This compiles the extension and opens it in a new window with a sample C++ project.  The sandbox lives in `.vscode-test/` and persists across runs.  To simulate a first install, close the test window, delete `.vscode-test/`, and run `npm run dev` again.
 
-Leave Settings Sync off so your real settings and extensions don't sync into the sandbox.  The verification scripts run on your real computer, so answer `n` to install prompts.
+Leave Settings Sync off so the sandbox stays separate from your real settings and extensions.  The verification scripts run on your real computer, so answer `n` to install prompts.
 
 For TypeScript changes, recompile on save:
 
