@@ -13,6 +13,7 @@ See `MAINTAINING.md` for the maintainer-facing publish/test guide.
 ```bash
 npm install                # install deps (Node 18+)
 npm run compile            # tsc -p ./ → out/extension.js
+npm run dev                # compile, open sandboxed VS Code (macOS/Linux)
 npm run watch              # auto-recompile on save
 npm run package            # vsce package → setup280-X.X.X.vsix
 npm run publish            # vsce publish (needs marketplace creds)
@@ -20,7 +21,7 @@ npm run publish            # vsce publish (needs marketplace creds)
 
 There is no test suite or linter configured.
 
-For interactive development, press **F5** in VS Code to launch an Extension Development Host — fastest iteration loop. Script changes (`scripts/*.sh`) don't need recompilation; TypeScript changes do.
+For interactive development, run `npm run dev`.  It opens the local build in an Extension Development Host with a sandboxed VS Code profile under `.vscode-test/`, so the extension can't change the maintainer's real settings.  It doesn't work on WSL or Windows.  Script changes (`scripts/*.sh`) don't need recompilation; TypeScript changes need `npm run watch` plus **Developer: Reload Window**.
 
 To full-install-test a built `.vsix`:
 ```bash
@@ -93,6 +94,8 @@ Activation runs verification when `lastVerifyVersion !== currentVersion`. The st
 ### Bundled scripts
 
 The verify scripts are shipped inside the `.vsix` (not in `.vscodeignore`), so they work offline. There is no remote-update mechanism — to ship a script change, bump the version and republish.
+
+Everything in `scripts/` ships to students.  Developer-only tooling, such as `tools/dev.js`, goes in `tools/`, which `.vscodeignore` excludes.
 
 ## Adding a new check
 
