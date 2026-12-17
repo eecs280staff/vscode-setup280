@@ -21,10 +21,16 @@ const isolated = [
 fs.mkdirSync(project, { recursive: true });
 fs.appendFileSync(path.join(project, "main.cpp"), "");
 
-execFileSync("code", [
-  ...isolated,
-  ...extensionDependencies.flatMap(id => ["--install-extension", id]),
-], { stdio: "inherit" });
+try {
+  execFileSync("code", [
+    ...isolated,
+    ...extensionDependencies.flatMap(id => ["--install-extension", id]),
+  ], { stdio: "inherit" });
+} catch (err) {
+  if (err.code !== "ENOENT") throw err;
+  console.error("code command not found.  In VS Code, run: Shell Command: Install 'code' command in PATH");
+  process.exit(1);
+}
 
 execFileSync("code", [
   ...isolated, "--new-window", `--extensionDevelopmentPath=${root}`, project,
