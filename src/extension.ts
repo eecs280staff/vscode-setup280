@@ -52,7 +52,8 @@ const WSL_NOTIFICATION_DISMISSED_KEY = "wslNotificationDismissed";
  *  10 minutes balances staying current with not spawning bash processes
  *  too aggressively. */
 const SILENT_CHECK_INTERVAL_MS = 10 * 60 * 1000;
-const CPP_FILES = "**/*.{cpp,hpp,h,cc}";
+/** C and C++ sources and headers.  EECS 370 projects are in C. */
+const CPP_FILES = "**/*.{c,cpp,hpp,h,cc}";
 
 /**
  * Detects the current platform from VS Code's perspective.
@@ -348,7 +349,7 @@ async function maybeCreateLaunchJson(
     }
 
     // Scope the scan to this folder and stop after the first hit — we
-    // only need to know whether *any* C++ source/header exists.
+    // only need to know whether *any* C or C++ source/header exists.
     const pattern = new vscode.RelativePattern(folder, CPP_FILES);
     const matches = await vscode.workspace.findFiles(
       pattern,
@@ -377,9 +378,6 @@ async function maybeCreateLaunchJson(
  * "eecs-370", "eecs_280", etc.
  */
 const COURSE_RE = /eecs[\s_-]*(280|281|370)/i;
-
-/** C and C++ sources.  EECS 370 projects are in C. */
-const C_OR_CPP_FILES = "**/*.{c,cpp,hpp,h,cc}";
 
 /**
  * Returns true if a workspace folder looks like an EECS 280, 281, or 370
@@ -420,7 +418,7 @@ async function isCourseFolder(
     return false;
   }
   const matches = await vscode.workspace.findFiles(
-    new vscode.RelativePattern(folder, C_OR_CPP_FILES),
+    new vscode.RelativePattern(folder, CPP_FILES),
     "**/node_modules/**",
     1
   );
