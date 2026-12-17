@@ -3,11 +3,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { extensionDependencies } = require("../package.json");
 
-// The remote CLI can forward commands to an existing VS Code session.
+// The sandbox doesn't work on WSL, in a VS Code remote session, or on Windows.
 if (process.env.WSL_DISTRO_NAME || process.env.VSCODE_AGENT_FOLDER || process.platform === "win32") {
   console.error("Run npm run dev locally on macOS or Linux with the desktop code CLI.");
   process.exit(1);
 }
+
+// In the integrated terminal, code would otherwise open the window in the
+// current VS Code session instead of the sandbox.
 delete process.env.VSCODE_IPC_HOOK_CLI;
 
 const root = path.resolve(__dirname, "..");
