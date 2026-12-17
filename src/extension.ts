@@ -372,29 +372,36 @@ async function maybeCreateLaunchJson(
   }
 }
 
-/** Matches "EECS 280", "EECS280", "eecs-280", "eecs_280", etc. */
-const EECS280_RE = /eecs[\s_-]*280/i;
+/**
+ * Matches the courses whose AI policy we enforce: "EECS 280", "EECS281",
+ * "eecs-370", "eecs_280", etc.
+ */
+const COURSE_RE = /eecs[\s_-]*(280|281|370)/i;
+
+/** C and C++ sources.  EECS 370 projects are in C. */
+const C_OR_CPP_FILES = "**/*.{c,cpp,hpp,h,cc}";
 
 /**
- * Returns true if a workspace folder looks like an EECS 280 project.  Every
- * project uses a flat layout, so we only look at the folder root.  Any one
- * of these checks is enough:
+ * Returns true if a workspace folder looks like an EECS 280, 281, or 370
+ * project.  Projects use a flat layout, so we only look at the folder root.
+ * Any one of these checks is enough:
  *
- *   - The root Makefile mentions EECS 280.  Every project's starter
- *     Makefile and the setup tutorial's sample Makefile do.
- *   - A *_public_tests.cpp file is at the root.  Every project except p4
- *     ships one.
- *   - The folder's absolute path mentions EECS 280 and the folder has C++
- *     files.  The setup tutorial puts projects under ~/eecs280.
+ *   - The root Makefile mentions one of the courses.  Every EECS 280
+ *     starter Makefile and the setup tutorial's sample Makefile do.
+ *   - A *_public_tests.cpp file is at the root.  Every EECS 280 project
+ *     except p4 ships one.
+ *   - The folder's absolute path mentions one of the courses and the
+ *     folder has C or C++ files.  The EECS 280 setup tutorial puts projects
+ *     under ~/eecs280.
  */
-async function isEecs280Folder(
+async function isCourseFolder(
   folder: vscode.WorkspaceFolder
 ): Promise<boolean> {
   const root = folder.uri.fsPath;
 
   try {
     const makefile = fs.readFileSync(path.join(root, "Makefile"), "utf8");
-    if (EECS280_RE.test(makefile)) {
+    if (COURSE_RE.test(makefile)) {
       return true;
     }
   } catch {
@@ -409,11 +416,11 @@ async function isEecs280Folder(
     // Unreadable folder.  Fall through.
   }
 
-  if (!EECS280_RE.test(root)) {
+  if (!COURSE_RE.test(root)) {
     return false;
   }
   const matches = await vscode.workspace.findFiles(
-    new vscode.RelativePattern(folder, CPP_FILES),
+    new vscode.RelativePattern(folder, C_OR_CPP_FILES),
     "**/node_modules/**",
     1
   );
@@ -421,10 +428,10 @@ async function isEecs280Folder(
 }
 
 /**
- * Turns off VS Code's built-in AI features in EECS 280 workspaces, per the
- * course AI policy.  configurationDefaults in package.json turns them off
+ * Turns off VS Code's built-in AI features in EECS 280, 281, and 370
+ * workspaces, per the course AI policy.  configurationDefaults in package.json turns them off
  * by default, but a student's own settings can turn them back on.  When
- * that happens in an EECS 280 workspace, we write workspace settings that
+ * that happens in a course workspace, we write workspace settings that
  * turn them off again and tell the student.  We only touch workspace
  * settings, so the student's other projects keep their AI settings.
  *
@@ -493,14 +500,14 @@ async function applyAiPolicy(): Promise<void> {
     return;
   }
 
-  let isEecs280 = false;
+  let isCourse = false;
   for (const folder of folders) {
-    if (await isEecs280Folder(folder)) {
-      isEecs280 = true;
+    if (await isCourseFolder(folder)) {
+      isCourse = true;
       break;
     }
   }
-  if (!isEecs280) {
+  if (!isCourse) {
     return;
   }
 
