@@ -68,32 +68,29 @@ Student installs extension
 
 ## Development workflow
 
-### Fast iteration (recommended for TypeScript changes)
+### Sandbox
 
-Use **F5** in VS Code to debug the extension, or use `npm run dev` to
-test with separate VS Code settings and extensions.
+This sandboxed VS Code profile works on macOS or native Linux.  It does not work on WSL or Windows.  To test those platforms, use the [full install test](#full-install-test-before-publishing).
 
-On macOS or native Linux, run `npm run dev` from the repo root with the
-desktop `code` command on your PATH. This compiles the extension, installs
-its VS Code dependencies in an isolated directory, and opens the local
-build in an Extension Development Host with a sample C++ project.
+From the repo root, with the `code` command in your `PATH`, run:
 
-The test window stores its data and project files under `.vscode-test/`.
-Leave Settings Sync off. The verification scripts still
-run on your computer, so answer `n` to install prompts to avoid system changes.
-
-Run **EECS 280: Verify Setup** in the test window to repeat verification.
-The test state persists across runs. To simulate a first install, close the
-test window and move `.vscode-test/` aside before running `npm run dev` again.
-
-Use watch mode to auto-recompile on save:
-
-```bash
-npm run watch
+```console
+$ npm run dev
 ```
 
-After recompiling, run **Developer: Reload Window** in the test window.
-Script changes don't need recompilation — just re-run the command.
+This compiles the extension and opens it in a new window with a sample C++ project.  The sandbox lives in `.vscode-test/` and persists across runs.  To simulate a first install, close the test window, delete `.vscode-test/`, and run `npm run dev` again.
+
+Leave Settings Sync off so your real settings and extensions don't sync into the sandbox.  The verification scripts run on your real computer, so answer `n` to install prompts.
+
+For TypeScript changes, recompile on save:
+
+```console
+$ npm run watch
+```
+
+After they recompile, reload the test window to load them.  Open the Command Palette (`Cmd+Shift+P` on macOS, `Ctrl+Shift+P` on Linux) and run **Developer: Reload Window**.
+
+Changes to `scripts/` need no recompile or reload.  Open the Command Palette and run **EECS 280: Verify Setup** again.
 
 ### Full install test (before publishing)
 
