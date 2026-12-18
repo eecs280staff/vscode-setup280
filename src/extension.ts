@@ -760,6 +760,58 @@ async function maybeShowWslNotification(
   // dismissal — the notification will reappear on next activation.
 }
 
+// Match the assistants checked by EECS 482's version482 (2026.10.15).
+const AI_EXTENSION_IDS = new Set([
+  "anthropic.claude-code",
+  "openai.chatgpt",
+  "github.copilot-chat",
+  "saoudrizwan.claude-dev",
+  "saoudrizwan.cline-nightly",
+  "rooveterinaryinc.roo-cline",
+  "amazonwebservices.amazon-q-vscode",
+  "andrepimenta.claude-code-chat",
+  "openai.codex-audio",
+]);
+
+let aiExtensionReminderShown = false;
+
+function checkAiExtensionReminder(): void {
+  void maybeShowAiExtensionReminder().catch(err =>
+    console.warn("setup280: AI extension reminder failed", err)
+  );
+}
+
+async function maybeShowAiExtensionReminder(): Promise<void> {
+  if (aiExtensionReminderShown || !vscode.workspace.workspaceFolders?.length) {
+    return;
+  }
+  const assistants = vscode.extensions.all.filter(ext =>
+    AI_EXTENSION_IDS.has(ext.id.toLowerCase())
+  );
+  if (!assistants.length) {
+    return;
+  }
+
+  const files = await vscode.workspace.findFiles(CPP_FILES, "**/node_modules/**", 1);
+  // Another check may have finished while the file search was running.
+  if (!files.length || aiExtensionReminderShown) {
+    return;
+  }
+  aiExtensionReminderShown = true;
+
+  const names = assistants.map(ext => ext.packageJSON.displayName || ext.id);
+  const review = "Review Extensions";
+  const choice = await vscode.window.showWarningMessage(
+    `EECS 280 detected ${names.join(", ")}. For course projects, please choose ` +
+      "Disable (Workspace) for each AI assistant, then restart VS Code.",
+    review
+  );
+  if (choice === review) {
+    const query = assistants.map(ext => `@id:${ext.id}`).join(" ");
+    await vscode.commands.executeCommand("workbench.extensions.search", query);
+  }
+}
+
 /**
  * Updates the status bar item by silently running the verify script and
  * inspecting its exit code. Sets a green check on pass, a red error on
@@ -892,6 +944,9 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   context.subscriptions.push(reopenInWslCommand);
 
+  // Native Windows skips verification, but can still detect AI assistants.
+  checkAiExtensionReminder();
+
   // Create the persistent status bar item.
   // Left-aligned with priority 100 — higher priority means further left.
   // Clicking it re-runs the visible verification command (the command may
@@ -1017,6 +1072,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // Catches a project folder that gains its Makefile or C++ files after
     // the window opened.
     enforceAiPolicy();
+    checkAiExtensionReminder();
     if (normalFlowCancelled) {
       return;
     }
@@ -1053,6 +1109,7 @@ if (typeof vscode.window.onDidEndTerminalShellExecution === "function") {
       if (!event.execution.commandLine.value.includes("verify_")) {
         return;
       }
+      checkAiExtensionReminder();
       void updateStatusBar(context, statusBarItem);
     })
   );
@@ -1064,6 +1121,7 @@ context.subscriptions.push(
       return;
     }
     if (terminal.name === "EECS 280 Setup") {
+      checkAiExtensionReminder();
       void updateStatusBar(context, statusBarItem);
     }
   })
