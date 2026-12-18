@@ -604,6 +604,12 @@ const AI_EXTENSION_IDS = new Set([
 
 let aiExtensionReminderShown = false;
 
+function checkAiExtensionReminder(): void {
+  void maybeShowAiExtensionReminder().catch(err =>
+    console.warn("setup280: AI extension reminder failed", err)
+  );
+}
+
 async function maybeShowAiExtensionReminder(): Promise<void> {
   if (aiExtensionReminderShown || !vscode.workspace.workspaceFolders?.length) {
     return;
@@ -682,9 +688,6 @@ async function updateStatusBar(
   statusBarItem.command = "eecs280.verifySetup";
 
   const scriptPath = getScriptPath(context, scriptName);
-  void maybeShowAiExtensionReminder().catch(err =>
-    console.warn("setup280: AI extension reminder failed", err)
-  );
   const passed = await runScriptSilently(scriptPath);
 
   if (passed) {
@@ -750,6 +753,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
   context.subscriptions.push(reopenInWslCommand);
+
+  // Native Windows skips verification, but can still detect AI assistants.
+  checkAiExtensionReminder();
 
   // Create the persistent status bar item.
   // Left-aligned with priority 100 — higher priority means further left.
@@ -873,6 +879,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // verification still sees the red status bar update / clear when they fix
   // (or don't fix) their environment.
   const intervalHandle = setInterval(() => {
+    // The folder may have gained C++ files since activation.
+    checkAiExtensionReminder();
     if (normalFlowCancelled) {
       return;
     }
@@ -909,6 +917,7 @@ if (typeof vscode.window.onDidEndTerminalShellExecution === "function") {
       if (!event.execution.commandLine.value.includes("verify_")) {
         return;
       }
+      checkAiExtensionReminder();
       void updateStatusBar(context, statusBarItem);
     })
   );
@@ -920,6 +929,7 @@ context.subscriptions.push(
       return;
     }
     if (terminal.name === "EECS 280 Setup") {
+      checkAiExtensionReminder();
       void updateStatusBar(context, statusBarItem);
     }
   })
