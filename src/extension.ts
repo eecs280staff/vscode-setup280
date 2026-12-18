@@ -52,6 +52,8 @@ const WSL_NOTIFICATION_DISMISSED_KEY = "wslNotificationDismissed";
  *  10 minutes balances staying current with not spawning bash processes
  *  too aggressively. */
 const SILENT_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+/** C and C++ sources and headers.  EECS 370 projects are in C. */
+const CPP_FILES = "**/*.{c,cpp,hpp,h,cc}";
 
 /**
  * Detects the current platform from VS Code's perspective.
@@ -347,8 +349,8 @@ async function maybeCreateLaunchJson(
     }
 
     // Scope the scan to this folder and stop after the first hit — we
-    // only need to know whether *any* C++ source/header exists.
-    const pattern = new vscode.RelativePattern(folder, "**/*.{cpp,hpp,h,cc}");
+    // only need to know whether *any* C or C++ source/header exists.
+    const pattern = new vscode.RelativePattern(folder, CPP_FILES);
     const matches = await vscode.workspace.findFiles(
       pattern,
       "**/node_modules/**",
@@ -369,6 +371,176 @@ async function maybeCreateLaunchJson(
       // whatever state exists and try again on the next tick.
     }
   }
+}
+
+/**
+ * Matches the courses whose AI policy we enforce: "EECS 280", "EECS281",
+ * "eecs-370", "eecs_280", etc.
+ */
+const COURSE_RE = /eecs[\s_-]*(280|281|370)/i;
+
+/**
+ * Returns true if a workspace folder looks like an EECS 280, 281, or 370
+ * project.  Projects use a flat layout, so we only look at the folder root.
+ * Any one of these checks is enough:
+ *
+ *   - The root Makefile mentions one of the courses.  Every EECS 280
+ *     starter Makefile and the setup tutorial's sample Makefile do.
+ *   - A *_public_tests.cpp file is at the root.  Every EECS 280 project
+ *     except p4 ships one.
+ *   - The folder's absolute path mentions one of the courses and the
+ *     folder has C or C++ files.  The EECS 280 setup tutorial puts projects
+ *     under ~/eecs280.
+ */
+async function isCourseFolder(
+  folder: vscode.WorkspaceFolder
+): Promise<boolean> {
+  const root = folder.uri.fsPath;
+
+  try {
+    const makefile = fs.readFileSync(path.join(root, "Makefile"), "utf8");
+    if (COURSE_RE.test(makefile)) {
+      return true;
+    }
+  } catch {
+    // No Makefile or unreadable.  Fall through to the other checks.
+  }
+
+  try {
+    if (fs.readdirSync(root).some((name) => name.endsWith("_public_tests.cpp"))) {
+      return true;
+    }
+  } catch {
+    // Unreadable folder.  Fall through.
+  }
+
+  if (!COURSE_RE.test(root)) {
+    return false;
+  }
+  const matches = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(folder, CPP_FILES),
+    "**/node_modules/**",
+    1
+  );
+  return matches.length > 0;
+}
+
+/**
+ * Turns off VS Code's built-in AI features in EECS 280, 281, and 370
+ * workspaces, per the course AI policy.  configurationDefaults in package.json turns them off
+ * by default, but a student's own settings can turn them back on.  When
+ * that happens in a course workspace, we write workspace settings that
+ * turn them off again and tell the student.  We only touch workspace
+ * settings, so the student's other projects keep their AI settings.
+ *
+ * Both settings are window-scoped in VS Code, so ConfigurationTarget.
+ * Workspace is valid.  In a single-folder window it writes
+ * .vscode/settings.json.  In a multi-root window it writes the
+ * .code-workspace file.
+ *
+ * Called on activation, whenever either setting or the workspace folders
+ * change, on every periodic tick, and from Verify Setup.  Calls are
+ * serialized so a config-change event fired by our own write can't race
+ * the write itself.
+ *
+ * Changing chat.disableAIFeatures makes VS Code restart the extension
+ * host, which kills this code right after that write.  So we write it
+ * last, and we save the result in workspaceState first.  activate() shows
+ * the saved result on the next start.
+ */
+let aiPolicyQueue: Promise<void> = Promise.resolve();
+
+/** Set by activate() so applyAiPolicy can save its result across restarts. */
+let aiPolicyState: vscode.Memento | undefined;
+
+/** workspaceState key for the result of a write that hasn't been shown. */
+const AI_POLICY_RESULT_KEY = "aiPolicyResult";
+
+function enforceAiPolicy(): void {
+  aiPolicyQueue = aiPolicyQueue.then(applyAiPolicy, applyAiPolicy);
+}
+
+/**
+ * Tells the student we turned off AI features, or which settings we
+ * couldn't change.
+ */
+function showAiPolicyResult(failed: string[]): void {
+  if (failed.length) {
+    void vscode.window.showWarningMessage(
+      "EECS 280: Could not turn off AI features for this workspace.  " +
+        `Check ${failed.join(" and ")} in Workspace Settings.`
+    );
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    "EECS 280: Turned off VS Code AI features in this workspace, " +
+      "per the course AI policy."
+  );
+}
+
+/** Shows a result saved before an extension host restart, if any. */
+function showSavedAiPolicyResult(): void {
+  const failed = aiPolicyState?.get<string[]>(AI_POLICY_RESULT_KEY);
+  if (failed === undefined) {
+    return;
+  }
+  void aiPolicyState?.update(AI_POLICY_RESULT_KEY, undefined);
+  showAiPolicyResult(failed);
+}
+
+async function applyAiPolicy(): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders?.length) {
+    return;
+  }
+  const chat = vscode.workspace.getConfiguration("chat", null);
+  if (chat.get<boolean>("disableAIFeatures") !== false) {
+    return;
+  }
+
+  let isCourse = false;
+  for (const folder of folders) {
+    if (await isCourseFolder(folder)) {
+      isCourse = true;
+      break;
+    }
+  }
+  if (!isCourse) {
+    return;
+  }
+
+  // Apply each setting on its own so a failure reports exactly which one
+  // is still on.  Agent mode goes first because the disableAIFeatures
+  // write can restart the extension host.
+  const failed: string[] = [];
+  if (chat.get<boolean>("agent.enabled") !== false) {
+    try {
+      await chat.update(
+        "agent.enabled",
+        false,
+        vscode.ConfigurationTarget.Workspace
+      );
+    } catch {
+      failed.push("Agent Enabled");
+    }
+  }
+
+  // Save the expected result in case the next write restarts the
+  // extension host before we can show it.
+  await aiPolicyState?.update(AI_POLICY_RESULT_KEY, failed);
+  try {
+    await chat.update(
+      "disableAIFeatures",
+      true,
+      vscode.ConfigurationTarget.Workspace
+    );
+  } catch {
+    failed.push("Disable AI Features");
+  }
+
+  // Still running, so show the result now instead of after a restart.
+  await aiPolicyState?.update(AI_POLICY_RESULT_KEY, undefined);
+  showAiPolicyResult(failed);
 }
 
 /**
@@ -674,10 +846,29 @@ export function activate(context: vscode.ExtensionContext): void {
   const verifyCommand = vscode.commands.registerCommand(
     "eecs280.verifySetup",
     () => {
+      enforceAiPolicy();
       runVerificationForPlatform(context, false);
     }
   );
   context.subscriptions.push(verifyCommand);
+
+  // Keep AI features off in EECS 280 workspaces.  This runs on every
+  // platform, including native Windows, so it isn't tied to the verify
+  // scripts or the status bar flow below.
+  aiPolicyState = context.workspaceState;
+  showSavedAiPolicyResult();
+  enforceAiPolicy();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration("chat.disableAIFeatures") ||
+        event.affectsConfiguration("chat.agent.enabled")
+      ) {
+        enforceAiPolicy();
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => enforceAiPolicy())
+  );
 
   // Register the "Reopen in WSL" command, used by both the WSL warning
   // notification action button and the status bar in the not-in-WSL state.
@@ -823,6 +1014,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // verification still sees the red status bar update / clear when they fix
   // (or don't fix) their environment.
   const intervalHandle = setInterval(() => {
+    // Catches a project folder that gains its Makefile or C++ files after
+    // the window opened.
+    enforceAiPolicy();
     if (normalFlowCancelled) {
       return;
     }

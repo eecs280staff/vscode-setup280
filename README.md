@@ -14,7 +14,7 @@ This extension automatically configures VS Code and verifies your EECS 280 C++ d
 |---|:---:|:---:|:---:|
 | Installs [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) and [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) extensions | ✓ | ✓ | ✓ |
 | Installs [WSL](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl) extension | — | ✓ | — |
-| Disables AI/Copilot features (per GenAI [policy](https://eecs280.org/syllabus.html#generative-ai-policy)) | ✓ | ✓ | ✓ |
+| Disables built-in AI features and Copilot by default (see the [GenAI policy](https://eecs280.org/syllabus.html#generative-ai-policy)) | ✓ | ✓ | ✓ |
 | Generates `.vscode/launch.json` if missing | ✓ (CodeLLDB) | ✓ (cppdbg/gdb) | ✓ (cppdbg/gdb) |
 | Checks Xcode Command Line Tools | ✓ | — | — |
 | Checks Homebrew | ✓ | — | — |
@@ -50,8 +50,8 @@ Try running `xcode-select --install` directly in Terminal.
 **'code' command not found**
 Open VS Code, press `Cmd+Shift+P` (or `Ctrl+Shift+P`), type "Shell Command: Install 'code' command in PATH", and run it. Then restart your terminal.
 
-**Copilot/AI features stopped working after install**
-This is intentional — the extension disables AI assistants per the course's GenAI policy. Contact course staff if you have questions.
+**Copilot and AI settings**
+The extension disables VS Code's built-in AI features by default.  If your own settings turn them back on, the extension turns them off again in EECS 280, 281, and 370 project folders and shows a message.  It changes only that folder's workspace settings, so your other projects keep their AI settings.
 
 ## Contributing and maintaining
 
