@@ -68,20 +68,29 @@ Student installs extension
 
 ## Development workflow
 
-### Fast iteration (recommended for TypeScript changes)
+### Sandbox
 
-1. Open the project in VS Code
-2. Press `F5` — launches a new VS Code window with the extension loaded
-3. Run `Cmd+Shift+P → EECS 280: Verify Setup` in the new window
-4. Edit, save, reload
+This sandboxed VS Code profile works on macOS or native Linux.  It does not work on WSL or Windows.  To test those platforms, use the [full install test](#full-install-test-before-publishing).
 
-Use watch mode to auto-recompile on save:
+From the repo root, with the `code` command in your `PATH`, run:
 
-```bash
-npm run watch
+```console
+$ npm run dev
 ```
 
-Script changes don't need recompilation — just re-run the command.
+This compiles the extension and opens it in a new window with a sample C++ project.  The sandbox lives in `.vscode-test/` and persists across runs.  To simulate a first install, close the test window, delete `.vscode-test/`, and run `npm run dev` again.
+
+Leave Settings Sync off so the sandbox stays separate from your real settings and extensions.  The verification scripts run on your real computer, so answer `n` to install prompts.
+
+For TypeScript changes, recompile on save:
+
+```console
+$ npm run watch
+```
+
+After they recompile, reload the test window to load them.  Open the Command Palette (`Cmd+Shift+P` on macOS, `Ctrl+Shift+P` on Linux) and run **Developer: Reload Window**.
+
+Changes to `scripts/` need no recompile or reload.  Open the Command Palette and run **EECS 280: Verify Setup** again.
 
 ### Full install test (before publishing)
 
